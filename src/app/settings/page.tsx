@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 type Svc = { state: "ok" | "requires_access" | "configured" | "not_configured" | "failing"; missing?: string[] };
 type Data = { mode: "mock" | "real"; services: Record<string, Svc> };
-const LABEL: Record<string, string> = { database: "Database (MySQL)", did: "D-ID avatar", livekit: "LiveKit", voice: "Legacy voice provider", storage: "File storage (R2)", resemble: "Resemble Live VC", animation: "Portrait animation worker", deepgram: "Deepgram Nova-3", cartesia: "Cartesia voice cloning and Sonic TTS" };
+const LABEL: Record<string, string> = { database: "Database (MySQL)", did: "D-ID avatar", livekit: "LiveKit", voice: "Voice provider", storage: "File storage (R2)", resemble: "Resemble Live VC", animation: "Portrait animation worker" };
 const STATE: Record<Svc["state"], [string, string]> = { ok: ["Successfully tested", "text-emerald-300"], requires_access: ["Requires account access", "text-amber-300"], configured: ["Configured (untested)", "text-amber-300"], not_configured: ["Not configured", "text-neutral-400"], failing: ["Failing", "text-red-400"] };
 export default function Settings() {
   const [data, setData] = useState<Data | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);

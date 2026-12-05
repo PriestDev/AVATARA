@@ -1,0 +1,13 @@
+from typing import Protocol
+
+from app.schemas.voice import VoiceRecord
+
+
+class VoiceMetadataStorage(Protocol):
+    async def put(self, voice: VoiceRecord) -> None: ...
+
+    async def get(self, voice_id: str, owner_id: str) -> VoiceRecord | None: ...
+
+    async def list_for_owner(self, owner_id: str) -> list[VoiceRecord]: ...
+
+    async def delete(self, voice_id: str, owner_id: str) -> bool: ...

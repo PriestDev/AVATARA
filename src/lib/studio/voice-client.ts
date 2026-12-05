@@ -4,6 +4,7 @@ export type VoiceState = "idle" | "connecting" | "initializing_voice" | "ready" 
 export interface VoiceEvents {
   onState(s: VoiceState): void; onError(m: string): void; onVoices(voices: string[], current: string): void;
   onStats(s: { rttMs: number; serverMs: number; bufferMs: number; underruns: number }): void;
+  onMode?(mode: { provider: string; simulated: boolean; message: string }): void;
 }
 const CHUNK = 5760, SR = 48000;
 export class LiveVoiceClient {

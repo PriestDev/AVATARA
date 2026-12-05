@@ -1,0 +1,2 @@
+class AudioProtocolError(ValueError):
+    pass

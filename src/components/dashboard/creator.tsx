@@ -7,7 +7,7 @@ import { CharacterPicker } from "@/components/character/character-picker";
 import { VoicePicker } from "@/components/voice/voice-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, hueOf, uploadFile, uploadPrivateAudio } from "@/lib/client-api";
+import { api, hueOf, uploadFile } from "@/lib/client-api";
 import type { ApiCharacter, ApiVoice } from "@/types";
 
 export function Creator({ library, onSaved }: { library: ApiCharacter[]; onSaved: (c: ApiCharacter) => void }) {
@@ -34,9 +34,9 @@ export function Creator({ library, onSaved }: { library: ApiCharacter[]; onSaved
     if (!f.type.startsWith("audio/") || f.size > 20e6) return void fail("Use an audio file under 20 MB.");
     setBusy(true);
     try {
-      const sampleAssetId = await uploadPrivateAudio(f, setProgress);
-      const v = await api<ApiVoice>("/api/voices", { method: "POST", body: JSON.stringify({ name: f.name.replace(/\.[^.]+$/, "").slice(0, 80), sampleAssetId, consent: true }) });
-      setVoices((p) => [v, ...p]); setVoiceId(v.id); setMsg({ ok: true, text: v.status === "READY" ? "Voice clone created." : "Voice sample uploaded; clone is awaiting provider setup." });
+      const sampleUrl = await uploadFile(f, "AUDIO", setProgress);
+      const v = await api<ApiVoice>("/api/voices", { method: "POST", body: JSON.stringify({ name: f.name.replace(/\.[^.]+$/, "").slice(0, 80), sampleUrl, consent: true }) });
+      setVoices((p) => [v, ...p]); setVoiceId(v.id); setMsg({ ok: true, text: "Voice sample uploaded. It stays pending until a voice provider is connected." });
     } catch (e) { fail((e as Error).message); } finally { setBusy(false); setProgress(null); }
   }
   async function save(): Promise<ApiCharacter | null> {
@@ -45,8 +45,7 @@ export function Creator({ library, onSaved }: { library: ApiCharacter[]; onSaved
     setBusy(true);
     try {
       const imageUrl = file ? await uploadFile(file, "IMAGE", setProgress) : undefined;
-      const defaultVoiceId = voices.find((v) => v.id === voiceId && v.userId !== null && v.status === "READY")?.id;
-      const c = await api<ApiCharacter>("/api/characters", { method: "POST", body: JSON.stringify({ name: name.trim(), description: base?.description ?? undefined, imageUrl, defaultVoiceId, consent: true }) });
+      const c = await api<ApiCharacter>("/api/characters", { method: "POST", body: JSON.stringify({ name: name.trim(), description: base?.description ?? undefined, imageUrl, consent: true }) });
       onSaved(c); setMsg({ ok: true, text: `Saved “${c.name}”.` }); return c;
     } catch (e) { return fail((e as Error).message); } finally { setBusy(false); setProgress(null); }
   }

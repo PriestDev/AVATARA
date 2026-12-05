@@ -26,12 +26,6 @@ enum AssetType {
   AUDIO
 }
 
-enum StudioMode {
-  IMAGE_ANIMATION
-  VOICE_CLONING
-  COMBINED_AVATAR
-}
-
 model User {
   id             String          @id @default(cuid())
   name           String?
@@ -75,7 +69,6 @@ model Character {
   name                String          @db.VarChar(80)
   description         String?         @db.VarChar(500)
   imageUrl            String?         @db.VarChar(1024)
-  defaultVoiceId      String?
   provider            String?
   providerCharacterId String?
   isPublic            Boolean         @default(false)
@@ -85,11 +78,9 @@ model Character {
   user                User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
   sessions            VideoSession[]
   avatarSessions      AvatarSession[]
-  defaultVoice        Voice?          @relation("CharacterDefaultVoice", fields: [defaultVoiceId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([isPublic])
-  @@index([defaultVoiceId])
 }
 
 model Voice {
@@ -98,16 +89,12 @@ model Voice {
   name            String         @db.VarChar(80)
   provider        String?
   providerVoiceId String?
-  language        String         @default("en") @db.VarChar(16)
   sampleUrl       String?        @db.VarChar(1024)
-  sampleAssetId   String?        @unique
   status          VoiceStatus    @default(PENDING)
   consentAt       DateTime?
   createdAt       DateTime       @default(now())
   user            User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sampleAsset     UploadedAsset? @relation("VoiceSampleAsset", fields: [sampleAssetId], references: [id], onDelete: SetNull)
   sessions        VideoSession[]
-  characters      Character[]     @relation("CharacterDefaultVoice")
 
   @@index([userId])
 }
@@ -152,12 +139,11 @@ model UploadedAsset {
   type       AssetType
   fileName   String    @db.VarChar(255)
   storageKey String    @db.VarChar(512)
-  fileUrl    String?   @db.VarChar(1024)
+  fileUrl    String    @db.VarChar(1024)
   mimeType   String    @db.VarChar(100)
   sizeBytes  Int
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  voiceSample Voice?   @relation("VoiceSampleAsset")
 
   @@index([userId, type])
 }
@@ -186,17 +172,13 @@ model ContactInquiry {
 model AvatarSession {
   id                String                   @id @default(cuid())
   userId            String
-  characterId       String?
+  characterId       String
   animationProvider String?                  @db.VarChar(60)
-  voiceProvider     String?                  @db.VarChar(60)
-  animationWorkerSessionId String?           @db.VarChar(191)
-  mode              StudioMode               @default(COMBINED_AVATAR)
-  configuration     Json?
   startedAt         DateTime                 @default(now())
   endedAt           DateTime?
   duration          Int?
   user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  character         Character?               @relation(fields: [characterId], references: [id], onDelete: SetNull, map: "AvatarSession_characterId_setnull_fkey")
+  character         Character                @relation(fields: [characterId], references: [id], onDelete: Restrict)
   voiceSessions     VoiceConversionSession[]
 
   @@index([userId, startedAt])
@@ -206,12 +188,7 @@ model VoiceConversionSession {
   id              String        @id @default(cuid())
   avatarSessionId String
   provider        String        @db.VarChar(40)
-  status          String        @default("CONNECTING") @db.VarChar(30)
   liveVoice       String?       @db.VarChar(120) // voice id from the provider's session handshake
-  transcriptionLatencyMs Int?
-  generationLatencyMs Int?
-  endToEndLatencyMs Int?
-  configuration   Json?
   avgLatencyMs    Int?
   startedAt       DateTime      @default(now())
   endedAt         DateTime?

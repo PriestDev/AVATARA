@@ -18,9 +18,6 @@ export async function createAnimationSession(opts: {
   portraitUrl: string;
   characterId: string;
   studioSessionId: string;
-  inputMode: "microphone" | "audio" | "script" | "generated";
-  audioUrl?: string;
-  script?: string;
 }): Promise<AnimationSessionDescriptor> {
   if (process.env.APP_MODE === "mock") {
     return { provider: "mock", simulated: true, message: "Mock mode: portrait is static; no facial animation is generated." };
@@ -31,14 +28,7 @@ export async function createAnimationSession(opts: {
   const r = await fetch(`${url}/sessions`, {
     method: "POST",
     headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      portraitUrl: opts.portraitUrl,
-      characterId: opts.characterId,
-      studioSessionId: opts.studioSessionId,
-      inputMode: opts.inputMode,
-      audioUrl: opts.audioUrl,
-      script: opts.script,
-    }),
+    body: JSON.stringify(opts),
     cache: "no-store",
   }).catch(() => null);
   if (!r?.ok) throw new Error("ANIMATION_WORKER_REQUEST_FAILED");
