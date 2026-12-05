@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, CameraOff, Mic, MicOff } from "lucide-react";
+import { Camera, CameraOff, Maximize2, Mic, MicOff, Minimize2, Plus, Timer } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { UploadZone } from "@/components/dashboard/upload-zone";
@@ -46,6 +46,9 @@ const MODES: Array<{ id: StudioMode; title: string; description: string }> = [
   { id: "VOICE_CHANGER", title: "Voice Changer", description: "Stream your microphone through the independent Python voice engine." },
   { id: "COMBINED", title: "Combined Avatar", description: "Coordinate portrait animation and voice streaming in one session." },
 ];
+const formatTimer = (seconds: number | undefined) => seconds === undefined
+  ? "--:--"
+  : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export default function Studio() {
   const [mode, setMode] = useState<StudioMode>("COMBINED");
@@ -60,7 +63,6 @@ export default function Studio() {
   const [consent, setConsent] = useState(false);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [animationStatus, setAnimationStatus] = useState<ServiceStatus>("IDLE");
-  const [animationMessage, setAnimationMessage] = useState("Portrait animation is not started.");
   const [engineMode, setEngineMode] = useState<{ provider: string; simulated: boolean; message: string }>();
   const [mockMode, setMockMode] = useState(false);
   const [stats, setStats] = useState({ rttMs: 0, serverMs: 0, bufferMs: 0, underruns: 0 });
@@ -79,6 +81,8 @@ export default function Studio() {
   const cameraStream = useRef<MediaStream>();
   const cameraVideo = useRef<HTMLVideoElement>(null);
   const outputVideo = useRef<HTMLVideoElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [previewFullscreen, setPreviewFullscreen] = useState(false);
 
   const character = chars.find((item) => item.id === charId);
   const active = Boolean(sessionId);
@@ -132,6 +136,12 @@ export default function Studio() {
   useEffect(() => {
     if (cameraVideo.current && cameraStream.current) cameraVideo.current.srcObject = cameraStream.current;
   }, [cameraOn]);
+
+  useEffect(() => {
+    const updateFullscreen = () => setPreviewFullscreen(document.fullscreenElement === previewRef.current);
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
 
   useEffect(() => {
     if (voiceState !== "error" || !sessionId) return;
@@ -241,7 +251,6 @@ export default function Studio() {
     if (!character?.imageUrl) throw new Error("Select a saved portrait first.");
     const camera = await ensureCamera();
     setAnimationStatus("CONNECTING");
-    setAnimationMessage("Connecting camera and portrait animation worker…");
     const client = new ImageAnimationClient(
       (stream) => {
         if (outputVideo.current) outputVideo.current.srcObject = stream;
@@ -258,10 +267,8 @@ export default function Studio() {
     try {
       const result = await client.start({ sessionId: id, characterId: character.id, camera });
       setAnimationStatus(result.simulated ? "SIMULATED" : "ACTIVE");
-      setAnimationMessage(result.message);
     } catch (e) {
       setAnimationStatus("FAILED");
-      setAnimationMessage("Portrait animation failed; voice conversion remains independent.");
       await api(`/api/studio/sessions/${id}`, {
         method: "PATCH",
         body: JSON.stringify({ service: "animation", status: "FAILED" }),
@@ -332,7 +339,6 @@ export default function Studio() {
     cameraStream.current = undefined;
     setCameraOn(false);
     setAnimationStatus("STOPPED");
-    setAnimationMessage("Portrait animation stopped.");
     const state = await api<{ endedAt: string | null }>(`/api/studio/sessions/${id}`);
     if (state.endedAt) setSessionId("");
   }
@@ -361,7 +367,6 @@ export default function Studio() {
       setSessionId("");
       setVoiceState("ended");
       setAnimationStatus("STOPPED");
-      setAnimationMessage("Studio session stopped.");
       setTimingOffsetMs(null);
     } catch (e) {
       setError((e as Error).message);
@@ -384,7 +389,6 @@ export default function Studio() {
       setCameraOn(false);
       if (animationStatus === "ACTIVE" || animationStatus === "SIMULATED") {
         setAnimationStatus("FAILED");
-        setAnimationMessage("Camera stopped; restart animation to reconnect.");
       }
       return;
     }
@@ -395,118 +399,177 @@ export default function Studio() {
     }
   }
 
+  async function togglePreviewFullscreen() {
+    try {
+      if (document.fullscreenElement === previewRef.current) {
+        await document.exitFullscreen();
+      } else if (previewRef.current?.requestFullscreen) {
+        await previewRef.current.requestFullscreen();
+      } else {
+        throw new Error("Fullscreen is not supported by this browser.");
+      }
+    } catch {
+      setError("Could not change fullscreen mode.");
+    }
+  }
+
   const animationActive = animationStatus === "ACTIVE" || animationStatus === "SIMULATED" || animationStatus === "CONNECTING";
   const voiceActive = ["connecting", "initializing_voice", "ready", "converting", "reconnecting"].includes(voiceState);
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-5 py-8">
+    <main className="mx-auto max-w-screen-2xl space-y-5 px-4 py-4 sm:px-6 sm:py-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Live Studio</h1>
-        <Link href="/dashboard" className="text-sm text-neutral-400">← Dashboard</Link>
+        <h1 className="text-xl font-semibold">Live Studio</h1>
+        <div className="flex items-center gap-3">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 px-2.5 py-1 text-xs tabular-nums text-neutral-300"
+            aria-label={`Available time: ${formatTimer(usage ? usage.trialSecondsRemaining + usage.purchasedSeconds : undefined)}`}
+            title={`Free trial ${formatTimer(usage?.trialSecondsRemaining)} · Purchased ${formatTimer(usage?.purchasedSeconds)}`}
+          >
+            <Timer size={14} aria-hidden="true" />
+            {formatTimer(usage ? usage.trialSecondsRemaining + usage.purchasedSeconds : undefined)}
+          </span>
+          <Button asChild className="h-8 px-3">
+            <Link href="/top-up"><Plus size={14} aria-hidden="true" />Top up</Link>
+          </Button>
+          <Link href="/dashboard" className="text-sm text-neutral-400">← Dashboard</Link>
+        </div>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
       {notice && <p role="status" className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-300">{notice}</p>}
 
-      <nav className="grid gap-3 md:grid-cols-3" aria-label="Studio mode">
+      <nav className="grid grid-cols-3 gap-3" aria-label="Studio mode">
         {MODES.map((item) => (
           <button
             type="button"
             key={item.id}
-            className={`card text-left ${mode === item.id ? "border-accent" : ""}`}
+            className={`min-w-0 rounded-lg border px-4 py-3 text-left transition ${mode === item.id ? "border-accent bg-neutral-900" : "border-neutral-800 bg-neutral-900/40 hover:bg-neutral-900"}`}
             aria-pressed={mode === item.id}
             disabled={active || busy}
             onClick={() => setMode(item.id)}
           >
-            <span className="block font-medium">{item.title}</span>
-            <span className="mt-1 block text-xs text-neutral-400">{item.description}</span>
+            <span className="block truncate text-sm font-medium">{item.title}</span>
+            <span className="mt-0.5 hidden text-xs text-neutral-400 2xl:block">{item.description}</span>
           </button>
         ))}
       </nav>
 
-      <section className="card flex flex-wrap items-center justify-between gap-3 text-sm" aria-label="Usage wallet">
-        <p>Free trial: <b>{usage?.trialSecondsRemaining ?? "—"} sec</b></p>
-        <p>Purchased time: <b>{usage?.purchasedSeconds ?? "—"} sec</b></p>
-        <p>
-          Billable processing: <b>{usage?.activeSession
-            ? `${usage.activeSession.elapsedSeconds} sec · ${usage.activeSession.mode.replaceAll("_", " ")}`
-            : "Not active"}</b>
-        </p>
-      </section>
-
-      <section aria-labelledby="camera-preview-title" className="card space-y-3">
-        <h2 id="camera-preview-title" className="font-medium">Camera preview</h2>
-        <div className="relative aspect-video overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
-          {character?.imageUrl
-            ? <Avatar c={{ name: character.name, image: character.imageUrl, hue: hueOf(character.id) }} className="h-full w-full text-8xl opacity-80" />
-            : <p className="grid h-full place-items-center text-neutral-500">Upload or select a portrait to preview.</p>}
-          <video ref={outputVideo} autoPlay muted playsInline className={`absolute inset-0 h-full w-full object-cover ${animationStatus === "ACTIVE" ? "" : "hidden"}`} />
-          <span className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-xs text-amber-200">
-            {character?.imageUrl ? animationMessage : "Waiting for a portrait"}
-          </span>
-          {cameraOn && <video ref={cameraVideo} autoPlay muted playsInline className="absolute bottom-3 right-3 w-36 rounded-lg border border-neutral-700" />}
-        </div>
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <section className="space-y-3">
-          <div className="card grid gap-2 text-sm sm:grid-cols-2">
-            {(mode !== "VOICE_CHANGER") && <p>Image animation: <b>{animationStatus}</b></p>}
-            {(mode !== "IMAGE_ANIMATION") && <p>Voice conversion: <b>{engineMode?.simulated && voiceState === "converting" ? "Mock test audio" : VOICE_LABEL[voiceState]}</b></p>}
-            {mode !== "IMAGE_ANIMATION" && <p>Audio latency: <b>{stats.rttMs ? `${stats.rttMs} ms round trip (${stats.serverMs} ms processing)` : "—"}</b> · buffer {stats.bufferMs} ms · underruns {stats.underruns}</p>}
-            {mode === "COMBINED" && <p>A/V startup offset: <b>{timingOffsetMs === null ? "Not available" : `${timingOffsetMs} ms; frame-level lip-sync is not implemented`}</b></p>}
-          </div>
-          {engineMode?.simulated && needsVoice && <p className="rounded-lg bg-amber-500/10 p-3 text-xs text-amber-300">{engineMode.message} Microphone speech is not converted.</p>}
-          {animationStatus === "SIMULATED" && <p className="rounded-lg bg-amber-500/10 p-3 text-xs text-amber-300">Mock animation output is a static portrait preview. Facial movement is not generated.</p>}
-        </section>
-
-        <aside className="space-y-4 text-sm">
-          {needsImage && <div className="card space-y-2">
-            <h2 className="font-medium">Portrait animation</h2>
-            <label htmlFor="character" className="font-medium">Avatar portrait</label>
-            <select id="character" className="input" value={charId} disabled={active || busy} onChange={(event) => setCharId(event.target.value)}>
-              <option value="">Select a saved portrait</option>
-              {chars.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-            <UploadZone label="Upload portrait (JPG, PNG, WebP ≤ 5 MB)" accept="image/jpeg,image/png,image/webp" onFile={(file) => void uploadPortrait(file)} />
-            <label htmlFor="camera" className="font-medium">Camera</label>
+      <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(190px,0.78fr)_minmax(360px,1.7fr)_minmax(270px,1fr)]">
+        <section aria-labelledby="camera-settings-title" className="card flex h-full flex-col gap-3 p-4">
+          <h2 id="camera-settings-title" className="font-medium">Camera</h2>
+          {!needsImage && <p className="text-xs text-neutral-500">Optional preview; Voice Changer does not use the camera.</p>}
+          <div className="space-y-3">
+            <label htmlFor="camera" className="block text-xs text-neutral-400">Camera input</label>
             <select id="camera" className="input" value={camId} disabled={cameraOn} onChange={(event) => setCamId(event.target.value)}>
-              <option value="">Default</option>
+              <option value="">Default camera</option>
               {cams.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.label || "Camera"}</option>)}
             </select>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void toggleCamera()}>
-              {cameraOn ? <CameraOff size={14} /> : <Camera size={14} />}{cameraOn ? "Stop camera preview" : "Enable camera"}
+            <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={() => void toggleCamera()}>
+              {cameraOn ? <CameraOff size={14} /> : <Camera size={14} />}{cameraOn ? "Stop camera" : "Enable camera"}
             </Button>
+          </div>
+          <div className="relative aspect-video overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
+            {cameraOn
+              ? <video ref={cameraVideo} autoPlay muted playsInline className="absolute inset-0 h-full w-full object-cover" />
+              : <div className="grid h-full place-items-center px-3 text-center text-xs text-neutral-500">
+                <span><Camera size={22} className="mx-auto mb-2 opacity-60" />Camera preview appears here</span>
+              </div>}
+            <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-1 text-[10px] text-neutral-300">
+              {cameraOn ? "Camera on" : "Camera off"}
+            </span>
+          </div>
+        </section>
+
+        <section aria-labelledby="camera-preview-title" className="flex min-w-0 flex-col gap-3">
+          <h2 id="camera-preview-title" className="sr-only">{needsImage ? "Portrait preview" : "Voice session"}</h2>
+          <div
+            ref={previewRef}
+            className={previewFullscreen ? "flex h-screen w-screen flex-col gap-3 bg-black p-4" : "flex flex-1 flex-col gap-3"}
+          >
+            <div className={`card group relative flex-1 overflow-hidden bg-neutral-950 p-0 ${previewFullscreen ? "min-h-0 rounded-xl" : "min-h-[260px] rounded-xl"}`}>
+              {needsImage && <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="pointer-events-none absolute right-3 top-3 z-10 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+                aria-label={previewFullscreen ? "Exit fullscreen portrait" : "View portrait fullscreen"}
+                title={previewFullscreen ? "Exit fullscreen" : "View fullscreen"}
+                onClick={() => void togglePreviewFullscreen()}
+              >
+                {previewFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </Button>}
+              {needsImage
+                ? character?.imageUrl
+                  ? <Avatar c={{ name: character.name, image: character.imageUrl, hue: hueOf(character.id) }} className="h-full w-full text-8xl" />
+                  : null
+                : <div className="grid h-full place-items-center text-center text-neutral-500">
+                  <span><Mic size={32} className="mx-auto mb-2 opacity-60" />{VOICE_LABEL[voiceState]}</span>
+                </div>}
+              {needsImage && <video ref={outputVideo} autoPlay muted playsInline className={`absolute inset-0 h-full w-full object-cover ${animationStatus === "ACTIVE" ? "" : "hidden"}`} />}
+            </div>
+          </div>
+          <div className="grid gap-x-4 gap-y-2 px-1 text-[11px] sm:grid-cols-2 sm:text-xs">
+            {mode !== "VOICE_CHANGER" && <p>Image animation: <b>{animationStatus}</b></p>}
+            {mode !== "IMAGE_ANIMATION" && <p>Voice conversion: <b>{engineMode?.simulated && voiceState === "converting" ? "Mock test audio" : VOICE_LABEL[voiceState]}</b></p>}
+            {mode !== "IMAGE_ANIMATION" && <p>Audio latency: <b>{stats.rttMs ? `${stats.rttMs} ms round trip (${stats.serverMs} ms processing)` : "—"}</b> · buffer {stats.bufferMs} ms · underruns {stats.underruns}</p>}
+            {mode === "COMBINED" && <p>A/V startup offset: <b>{timingOffsetMs === null ? "Not available" : `${timingOffsetMs} ms; frame-level lip-sync is not implemented`}</b></p>}
+            {engineMode?.simulated && needsVoice && <p className="text-amber-300 sm:col-span-2">{engineMode.message} Microphone speech is not converted.</p>}
+            {animationStatus === "SIMULATED" && <p className="text-amber-300 sm:col-span-2">Mock animation is a static portrait preview; facial movement is not generated.</p>}
+          </div>
+        </section>
+
+        <aside className="flex h-full flex-col gap-4 text-sm">
+          {needsImage && <div className="card space-y-3 p-4">
+            <label htmlFor="character" className="font-medium">Portrait</label>
+            <select id="character" className="input" value={charId} disabled={active || busy} onChange={(event) => setCharId(event.target.value)}>
+              <option value="">Select a portrait</option>
+              {chars.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            {character?.imageUrl && (
+              <div className="aspect-video overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
+                <Avatar c={{ name: character.name, image: character.imageUrl, hue: hueOf(character.id) }} className="h-full w-full" />
+              </div>
+            )}
+            <UploadZone compact label="Upload portrait (JPG, PNG, WebP ≤ 5 MB)" accept="image/jpeg,image/png,image/webp" onFile={(file) => void uploadPortrait(file)} />
           </div>}
 
-          {needsVoice && <div className="card space-y-2">
-            <label htmlFor="voice" className="font-medium">Voice profile</label>
-            <select id="voice" className="input" value={voiceId} disabled={active || busy} onChange={(event) => setVoiceId(event.target.value)}>
-              <option value="">Select a saved voice</option>
-              {voices.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.status.toLowerCase()})</option>)}
-              {mockMode && <option value="mock-simulated">Simulated test tone (mock)</option>}
-            </select>
-            <UploadZone label="Upload voice sample (≤ 20 MB)" accept="audio/*" onFile={(file) => file && void saveVoiceSample(file)} />
-            <VoiceRecorder disabled={busy || active} onRecorded={(file) => void saveVoiceSample(file)} />
-            <label htmlFor="microphone" className="mt-2 block font-medium">Microphone</label>
-            <select id="microphone" className="input" value={micId} disabled={active || busy} onChange={(event) => setMicId(event.target.value)}>
-              <option value="">Default</option>
-              {mics.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.label || "Microphone"}</option>)}
-            </select>
-            <Button type="button" variant="outline" disabled={!voiceActive} onClick={() => { const next = !muted; setMuted(next); if (voiceClient.current) voiceClient.current.muted = next; }}>
+          {needsVoice && <div className="card space-y-4 p-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <label htmlFor="voice" className="mb-1 block text-xs text-neutral-400">Voice profile</label>
+                <select id="voice" className="input" value={voiceId} disabled={active || busy} onChange={(event) => setVoiceId(event.target.value)}>
+                  <option value="">Select a saved voice</option>
+                  {voices.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.status.toLowerCase()})</option>)}
+                  {mockMode && <option value="mock-simulated">Simulated test tone (mock)</option>}
+                </select>
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="microphone" className="mb-1 block text-xs text-neutral-400">Microphone</label>
+                <select id="microphone" className="input" value={micId} disabled={active || busy} onChange={(event) => setMicId(event.target.value)}>
+                  <option value="">Default</option>
+                  {mics.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.label || "Microphone"}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <UploadZone compact label="Upload sample" accept="audio/*" onFile={(file) => file && void saveVoiceSample(file)} />
+              <VoiceRecorder disabled={busy || active} onRecorded={(file) => void saveVoiceSample(file)} />
+            </div>
+            <Button type="button" variant="outline" disabled={!voiceActive} className="w-full" onClick={() => { const next = !muted; setMuted(next); if (voiceClient.current) voiceClient.current.muted = next; }}>
               {muted ? <MicOff size={14} /> : <Mic size={14} />}{muted ? "Unmute input" : "Mute input"}
             </Button>
           </div>}
 
-          <label className="flex gap-2 text-neutral-300">
+          <label className="mt-auto flex gap-2 px-1 pt-2 text-xs text-neutral-300">
             <input type="checkbox" checked={consent} disabled={active || busy} onChange={(event) => setConsent(event.target.checked)} />
             I have permission to use the selected portrait and voice.
           </label>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-3">
             {!active
-              ? <Button disabled={busy} onClick={() => void startSession()}>{busy ? "Starting…" : mode === "COMBINED" ? "Start Session" : mode === "IMAGE_ANIMATION" ? "Start Animation" : "Start Voice Conversion"}</Button>
-              : <Button variant="destructive" disabled={busy} onClick={() => void stopSession()}>{busy ? "Stopping…" : "Stop Session"}</Button>}
-            {active && needsImage && animationActive && <Button variant="outline" disabled={busy} onClick={() => void stopAnimation()}>Stop animation only</Button>}
-            {active && needsVoice && voiceActive && <Button variant="outline" disabled={busy} onClick={() => void stopVoice()}>Stop voice only</Button>}
+              ? <Button className="w-full" disabled={busy} onClick={() => void startSession()}>{busy ? "Starting…" : mode === "COMBINED" ? "Start Session" : mode === "IMAGE_ANIMATION" ? "Start Animation" : "Start Voice Conversion"}</Button>
+              : <Button variant="destructive" className="w-full" disabled={busy} onClick={() => void stopSession()}>{busy ? "Stopping…" : "Stop Session"}</Button>}
+            {active && needsImage && animationActive && <Button variant="outline" className="w-full" disabled={busy} onClick={() => void stopAnimation()}>Stop animation only</Button>}
+            {active && needsVoice && voiceActive && <Button variant="outline" className="w-full" disabled={busy} onClick={() => void stopVoice()}>Stop voice only</Button>}
           </div>
           {sessionId && <p className="break-all text-xs text-neutral-500">Shared session: {sessionId}</p>}
         </aside>
@@ -516,29 +579,6 @@ export default function Studio() {
         <div className="h-full rounded bg-accent" style={{ width: `${uploadProgress}%` }} />
       </div>}
 
-      <section className="card text-sm">
-        <h2 className="mb-2 font-medium">Usage history</h2>
-        {usage?.history.length
-          ? <ul className="space-y-1 text-neutral-300">
-            {usage.history.map((item, index) => (
-              <li key={`${item.startedAt}-${index}`}>
-                {new Date(item.startedAt).toLocaleString()} · {item.mode.replaceAll("_", " ")} · {item.billedSeconds} sec · {item.status.toLowerCase()}
-              </li>
-            ))}
-          </ul>
-          : <p className="text-neutral-500">No billable sessions yet.</p>}
-      </section>
-
-      <section className="card text-sm">
-        <h2 className="mb-2 font-medium">OBS and calling apps</h2>
-        <ol className="list-decimal space-y-1 pl-5 text-neutral-300">
-          <li>Capture the Studio browser window in OBS. An animated worker stream appears in the main preview only when a compatible worker is configured.</li>
-          <li>Use OBS Virtual Camera as the calling app&apos;s camera input.</li>
-          <li>Route Studio playback to OBS/virtual audio cable, then choose that virtual device as the calling app&apos;s microphone.</li>
-          <li>Test video and audio independently. Combined mode currently does not perform lip synchronization.</li>
-        </ol>
-        <p className="mt-2 text-xs text-neutral-500">Browsers cannot create system-wide virtual camera or microphone devices. Mock voice is a test tone; mock animation is a static portrait.</p>
-      </section>
     </main>
   );
 }

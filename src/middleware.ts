@@ -6,4 +6,4 @@ export default auth((req) => {
   return NextResponse.next();
 });
 
-export const config = { matcher: ["/dashboard/:path*", "/settings/:path*", "/call/:path*", "/studio/:path*"] };
+export const config = { matcher: ["/dashboard/:path*", "/settings/:path*", "/call/:path*", "/studio/:path*", "/top-up/:path*"] };

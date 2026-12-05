@@ -17,6 +17,8 @@ Set `APP_MODE=mock` to avoid external integrations. Mock AI output is labeled an
 |---|---|---|
 | DATABASE_URL | your MySQL host | everything |
 | AUTH_SECRET, NEXTAUTH_URL | `openssl rand -base64 32`; app URL | sign-in |
+| PAYSTACK_SECRET_KEY | Paystack dashboard secret key | Naira top-ups via Paystack |
+| NOWPAYMENTS_API_KEY, NOWPAYMENTS_IPN_SECRET | NOWPayments account API key and generated IPN secret | crypto top-ups; `NEXTAUTH_URL` must be a publicly reachable HTTPS URL for IPN callbacks |
 | SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM | your SMTP provider (optional) | transactional email; configured SMTP takes priority |
 | GMAIL_USER, GMAIL_APP_PASSWORD | Gmail address and a Google App Password (fallback only when SMTP credentials are absent) | transactional email fallback |
 | DID_API_KEY, DID_AGENT_ID | Existing optional D-ID call flow | legacy `/call` sessions only; not required by Studio |
@@ -109,7 +111,9 @@ New accounts receive 30 trial seconds in the same transaction that creates the a
 
 Billing begins only when a non-simulated Python engine reports its first processing frame through authenticated `/api/internal/usage/*` callbacks. The engine sends server-to-server heartbeats every five seconds; Next.js uses database timestamps and wallet row locks, permits only one active billable session per account, and releases stale sessions after a 15-second heartbeat lease. The browser does not submit elapsed time or balances. Mock audio is not billed.
 
-No payment provider or purchase flow is configured, so purchased time remains zero until a separately approved payment integration credits it. The bundled engine is mock-only, therefore no current Studio mode performs billable real AI inference. Camera-driven animation workers must integrate the same internal usage callbacks before their processing can be billed.
+Studio time can be topped up in packs of 8 minutes ($5.99), 12 minutes ($9.99), 28 minutes ($29.99), and 60 minutes ($49.99). Paystack charges the Naira equivalent using the latest available USD/NGN rate from open.er-api.com; NOWPayments invoices are priced in USD. Configure the provider credentials above before enabling checkout. Set the Paystack webhook URL to `https://your-app.example/api/payments/paystack/webhook`; NOWPayments receives its IPN callback URL automatically when an invoice is created. Both providers are verified server-side, and a successful payment credits the wallet and ledger atomically.
+
+The bundled engine is mock-only, therefore no current Studio mode performs billable real AI inference. Camera-driven animation workers must integrate the same internal usage callbacks before their processing can be billed.
 
 ### Streaming protocol
 

@@ -46,8 +46,15 @@ export default function Landing() {
       <section className="mx-auto max-w-6xl px-5 py-16"><h2 className="mb-6 text-2xl font-semibold">Use cases</h2>
         <div className="flex flex-wrap gap-2">{USES.map((u) => <span key={u} className="rounded-full border border-neutral-800 px-4 py-2 text-sm">{u}</span>)}</div>
         <p className="mt-4 text-sm text-neutral-500">Impersonating a real person without their permission, or using the product to deceive or defraud, is not allowed.</p></section>
-      <section id="obs" className="mx-auto max-w-3xl px-5 py-16"><h2 className="mb-4 text-2xl font-semibold">OBS integration</h2>
-        <p className="text-neutral-400">The Studio shows the avatar and plays the converted voice in your browser. OBS captures the window and its audio and can expose them through a virtual camera and audio device such as DroidCam. Video and audio are separate paths, so you verify each one. Routing depends on your plugin version.</p></section>
+      <section id="obs" className="mx-auto max-w-3xl px-5 py-16"><h2 className="mb-4 text-2xl font-semibold">OBS and calling apps</h2>
+        <ol className="list-decimal space-y-2 pl-5 text-neutral-300">
+          <li>Capture the Studio browser window in OBS. Animated video appears only when a compatible animation worker is configured.</li>
+          <li>Use OBS Virtual Camera as the calling app&apos;s camera input.</li>
+          <li>Route Studio playback to OBS or a virtual audio cable, then select that virtual device as the calling app&apos;s microphone.</li>
+          <li>Test video and audio independently. Combined mode does not currently provide lip synchronization.</li>
+        </ol>
+        <p className="mt-3 text-sm text-neutral-500">Browsers cannot create system-wide virtual camera or microphone devices. Mock voice output is a test tone, and mock animation is a static portrait.</p>
+      </section>
       <section id="faq" className="mx-auto max-w-3xl px-5 py-16"><h2 className="mb-6 text-2xl font-semibold">FAQ</h2>
         <div className="space-y-2">{FAQ.map(([q, a]) => <details key={q} className="card py-3"><summary className="cursor-pointer font-medium">{q}</summary><p className="mt-2 text-sm text-neutral-400">{a}</p></details>)}</div></section>
       <section id="contact" className="mx-auto max-w-xl px-5 py-16"><h2 className="mb-2 text-2xl font-semibold">Contact</h2>
