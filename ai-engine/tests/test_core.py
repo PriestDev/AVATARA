@@ -13,6 +13,7 @@ from app.engines.mock import MockVoiceEngine
 from app.schemas.audio import StreamStart
 from app.services.audio_processor import pack_audio_frame, unpack_audio_frame
 from app.services.session_manager import SessionManager
+from app.services.usage_client import UsageReporter
 from app.services.voice_manager import VoiceManager
 from app.schemas.voice import VoiceEnrollment
 
@@ -32,6 +33,34 @@ def _claims(now: int = 1000) -> dict[str, object]:
 
 
 class CoreTests(unittest.TestCase):
+    def test_gpu_and_model_environment_defaults_are_portable(self) -> None:
+        from app.config import Settings
+        with patch.dict(os.environ, {
+            "AI_DEVICE": "cuda",
+            "MODEL_DIR": "/tmp/avatara-models",
+            "MODEL_CACHE_DIR": "/tmp/avatara-cache",
+            "AI_ENGINE_ENV": "gpu-development",
+            "GPU_MEMORY_LIMIT": "4096",
+        }, clear=False):
+            config = Settings.from_env()
+            self.assertEqual(config.ai_device, "cuda")
+            self.assertEqual(config.model_dir, "/tmp/avatara-models")
+            self.assertEqual(config.model_cache_dir, "/tmp/avatara-cache")
+            self.assertEqual(config.ai_engine_env, "gpu-development")
+            self.assertEqual(config.gpu_memory_limit, 4096)
+    def test_usage_callback_requires_tls_outside_local_development(self) -> None:
+        with patch.dict(os.environ, {"AVATARA_APP_URL": "http://billing.example.com"}):
+            with self.assertRaises(RuntimeError):
+                UsageReporter("session-1", "voice", "x" * 40)
+
+        async def close_local_reporter() -> None:
+            with patch.dict(os.environ, {"AVATARA_APP_URL": "http://127.0.0.1:3000"}):
+                reporter = UsageReporter("session-1", "voice", "x" * 40)
+                self.assertEqual(reporter.base_url, "http://127.0.0.1:3000")
+                await reporter.close()
+
+        asyncio.run(close_local_reporter())
+
     def test_session_token_signature_and_expiry(self) -> None:
         with patch.dict(os.environ, {"AI_ENGINE_SESSION_SECRET": "x" * 40}):
             from app.config import Settings

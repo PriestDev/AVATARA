@@ -28,9 +28,11 @@ export async function POST(req: Request) {
 
   const session = await db.avatarSession.findFirst({
     where: { id: parsed.data.studioSessionId, userId, endedAt: null },
-    select: { id: true },
+    select: { id: true, mode: true, voiceStatus: true },
   });
   if (!session) return fail("Active studio session not found.", 404);
+  if (session.mode === "IMAGE_ANIMATION") return fail("Voice conversion is not part of this studio session.", 409);
+  if (session.voiceStatus !== "STARTING") return fail("Voice conversion is not available in this session.", 409);
 
   const mockVoice = process.env.AI_ENGINE_MODE === "mock" && parsed.data.voiceId === "mock-simulated";
   const voice = mockVoice
@@ -72,11 +74,17 @@ export async function POST(req: Request) {
       });
     }
 
-    const updated = await db.voiceConversionSession.updateMany({
-      where: { avatarSessionId: session.id, endedAt: null },
-      data: { provider: "python-engine", liveVoice: parsed.data.voiceId },
-    });
-    if (updated.count !== 1) return fail("Voice conversion session is unavailable.", 409);
+    const updated = await db.$transaction([
+      db.avatarSession.updateMany({
+        where: { id: session.id, userId, endedAt: null, voiceStatus: "STARTING" },
+        data: { voiceStatus: "ACTIVE" },
+      }),
+      db.voiceConversionSession.updateMany({
+        where: { avatarSessionId: session.id, endedAt: null },
+        data: { provider: "python-engine", liveVoice: parsed.data.voiceId, startedAt: new Date() },
+      })
+    ]);
+    if (updated[0].count !== 1 || updated[1].count !== 1) return fail("Voice conversion session is unavailable.", 409);
     const ticket = createVoiceStreamTicket({
       userId,
       voiceId: parsed.data.voiceId,

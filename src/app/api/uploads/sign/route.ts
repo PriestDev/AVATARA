@@ -10,7 +10,9 @@ export async function POST(req: Request) {
   const userId = await requireUserId(); if (!userId) return fail("Unauthorized", 401);
   if (!rateLimit(`up:${userId}`, 30, 60_000)) return fail("Too many uploads.", 429);
   const p = schema.safeParse(await req.json().catch(() => null)); if (!p.success) return fail("Invalid upload request.");
-  const rule = RULES[p.data.type]; const ext = (rule.mimes as Record<string, string>)[p.data.mimeType];
+  const rule = RULES[p.data.type];
+  const normalizedMime = p.data.mimeType.split(";")[0].trim().toLowerCase();
+  const ext = (rule.mimes as Record<string, string>)[normalizedMime];
   if (!ext) return fail("Unsupported file type."); if (p.data.size > rule.max) return fail(`File too large (max ${rule.max / 1e6} MB).`);
   const key = `${userId}/${randomUUID()}.${ext}`;
   try {

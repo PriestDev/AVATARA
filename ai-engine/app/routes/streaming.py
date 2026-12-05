@@ -14,6 +14,7 @@ from app.engines.registry import get_engine
 from app.schemas.audio import StreamStart
 from app.services.audio_processor import pack_audio_frame, unpack_audio_frame
 from app.services.session_manager import session_manager
+from app.services.usage_client import UsageApiError, UsageReporter
 from app.services.voice_manager import voice_manager
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ async def voice_stream(websocket: WebSocket) -> None:
 
     await websocket.accept(subprotocol=WEBSOCKET_PROTOCOL)
     engine = get_engine()
+    usage_reporter = None
+    stop_requested = False
     try:
         raw_start = await asyncio.wait_for(websocket.receive_text(), timeout=5)
         start = StreamStart.model_validate_json(raw_start)
@@ -81,6 +84,7 @@ async def voice_stream(websocket: WebSocket) -> None:
                     await websocket.send_json({"type": "error", "error": "invalid_control_message"})
                     continue
                 if control.get("type") == "stop":
+                    stop_requested = True
                     break
                 await websocket.send_json({"type": "error", "error": "unsupported_control_message"})
                 continue
@@ -93,6 +97,31 @@ async def voice_stream(websocket: WebSocket) -> None:
                 await websocket.send_json({"type": "error", "error": "invalid_audio_frame", "message": str(exc)})
                 await _close(websocket, 4400, "Invalid audio frame")
                 return
+            if not engine.simulated:
+                try:
+                    if usage_reporter is None:
+                        usage_reporter = UsageReporter(
+                            claims["session_id"],
+                            "voice",
+                            settings.internal_token,
+                        )
+                        await usage_reporter.start()
+                    if not await usage_reporter.heartbeat_if_due():
+                        await websocket.send_json({
+                            "type": "error",
+                            "error": "usage_inactive",
+                            "message": "No processing time remains.",
+                        })
+                        await _close(websocket, 4403, "Usage authorization ended")
+                        return
+                except UsageApiError as exc:
+                    await websocket.send_json({
+                        "type": "error",
+                        "error": "usage_not_authorized",
+                        "message": str(exc),
+                    })
+                    await _close(websocket, 4403, "Usage authorization denied")
+                    return
             started = time.perf_counter()
             converted = await engine.convert_chunk(
                 session_id=claims["session_id"],
@@ -118,5 +147,14 @@ async def voice_stream(websocket: WebSocket) -> None:
         logger.exception("Voice stream failed for session %s", claims["session_id"])
         await _close(websocket, 1011, "Voice stream failed")
     finally:
+        if usage_reporter is not None:
+            try:
+                await usage_reporter.stop(
+                    "COMPLETED" if stop_requested else "INTERRUPTED"
+                )
+            except Exception:
+                logger.exception("Could not finalize usage for session %s", claims["session_id"])
+            finally:
+                await usage_reporter.close()
         await engine.close_session(claims["session_id"])
         await session_manager.detach(claims["session_id"])

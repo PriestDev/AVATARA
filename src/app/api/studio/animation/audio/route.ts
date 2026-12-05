@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     where: { id: sessionId, userId, endedAt: null },
     select: { mode: true, animationWorkerSessionId: true },
   });
-  if (!session || session.mode === "VOICE_CLONING") return fail("Animation session not found.", 404);
+  if (!session || session.mode === "VOICE_CHANGER") return fail("Animation session not found.", 404);
   if (process.env.APP_MODE === "mock") return new Response(null, { status: 204 });
   const base = process.env.ANIMATION_WORKER_URL?.replace(/\/$/, "");
   const token = process.env.ANIMATION_WORKER_TOKEN;

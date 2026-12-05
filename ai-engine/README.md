@@ -13,7 +13,7 @@ python -m pip install -r ai-engine\requirements-dev.txt
 if (-not (Test-Path ai-engine\.env)) { Copy-Item ai-engine\.env.example ai-engine\.env }
 ```
 
-Set `AI_ENGINE_MODE=mock`, `AI_ENGINE_INTERNAL_TOKEN`, `AI_ENGINE_SESSION_SECRET`, and `AI_ENGINE_ALLOWED_ORIGINS` in `ai-engine\.env`. Use two independent secrets of at least 32 characters and put the same values in the root Next.js `.env.local`. Start the service:
+Set `AI_ENGINE_MODE=mock`, `AI_ENGINE_INTERNAL_TOKEN`, `AI_ENGINE_SESSION_SECRET`, `AI_ENGINE_ALLOWED_ORIGINS`, and `AVATARA_APP_URL` in `ai-engine\.env`. Use two independent secrets of at least 32 characters and put the same values in the root Next.js `.env.local`. Start the service:
 
 ```powershell
 python -m uvicorn app.main:app --app-dir ai-engine --env-file ai-engine\.env --host 127.0.0.1 --port 8000 --ws-max-size 25000 --ws-max-queue 1
@@ -32,6 +32,10 @@ Voice metadata is cached in memory for the process lifetime. Prisma/MySQL is aut
 
 The audio protocol, authorization sequence, tests, and current limitations are documented in the repository [README](../README.md#independent-python-ai-voice-engine).
 
+## Usage accounting
+
+The browser connects directly to this service; media frames are not proxied through Next.js. For a future non-simulated engine, `UsageReporter` starts server-side billing on the first inference frame and sends five-second heartbeats to `AVATARA_APP_URL`. It uses the existing internal service token and never exposes it to the browser. The mock engine skips these callbacks and never consumes trial time. The Next.js wallet grants 30 seconds at account creation, but purchased time has no payment flow yet.
+
 ## Tests
 
 ```powershell
@@ -39,4 +43,18 @@ Set-Location ai-engine
 python -m unittest discover -s tests -v
 ```
 
-Model selection, R2 sample download/preparation, real inference, distributed session state, and Modal/RunPod deployment remain future work. No GPU resources are provisioned by this service.
+Model selection, R2 sample download/preparation, real inference, distributed session state, GPU resource management, and Lightning AI/RunPod deployment remain future work. No GPU resources are provisioned by this service.
+
+## Portable GPU development
+
+For isolated GPU testing, use `notebooks/avatara_gpu_development.ipynb`. The notebook checks CUDA, PyTorch, VRAM and the existing mock engine, but it does not bundle or load real portrait-animation or voice-conversion models.
+
+The engine accepts these provider-independent environment variables:
+
+- `AI_DEVICE=auto|cpu|cuda`
+- `MODEL_DIR`
+- `MODEL_CACHE_DIR`
+- `AI_ENGINE_ENV`
+- `GPU_MEMORY_LIMIT` in MiB
+
+Colab paths, repository clones and provider setup belong only in the notebook. Google Colab is not a production server or public inference host.

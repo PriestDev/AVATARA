@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { redirectToLogin } from "@/lib/client-api";
 type Svc = { state: "ok" | "requires_access" | "configured" | "not_configured" | "failing"; missing?: string[] };
 type Data = { mode: "mock" | "real"; services: Record<string, Svc> };
 const LABEL: Record<string, string> = { database: "Database (MySQL)", did: "D-ID avatar", livekit: "LiveKit", voice: "Voice provider", storage: "File storage (R2)", resemble: "Resemble Live VC", animation: "Portrait animation worker" };
@@ -10,12 +11,12 @@ export default function Settings() {
   const [data, setData] = useState<Data | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     setBusy(true); setErr("");
-    try { const r = await fetch("/api/integrations"); if (!r.ok) throw new Error(r.status === 401 ? "Sign in to view integrations." : "Could not load status."); setData(await r.json()); }
+    try { const r = await fetch("/api/integrations"); if (r.status === 401) { redirectToLogin(); return; } if (!r.ok) throw new Error("Could not load status."); setData(await r.json()); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }, []);
   const test = async () => {
     setBusy(true); setErr("");
-    try { const r = await fetch("/api/integrations", { method: "POST" }); if (!r.ok) throw new Error("Test failed to run."); const t = (await r.json()) as Record<string, Svc["state"]>;
+    try { const r = await fetch("/api/integrations", { method: "POST" }); if (r.status === 401) { redirectToLogin(); return; } if (!r.ok) throw new Error("Test failed to run."); const t = (await r.json()) as Record<string, Svc["state"]>;
       await load(); setData((d) => d && { ...d, services: Object.fromEntries(Object.entries(d.services).map(([k, v]) => [k, t[k] ? { ...v, state: t[k] } : v])) }); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };

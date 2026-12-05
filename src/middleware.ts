@@ -1,7 +1,9 @@
-import { NextResponse, type NextRequest } from "next/server";
-// Cheap redirect for signed-out visitors (cookie presence only). Real authorization happens in every API route.
-export function middleware(req: NextRequest) {
-  const has = req.cookies.get("authjs.session-token") || req.cookies.get("__Secure-authjs.session-token");
-  return has ? NextResponse.next() : NextResponse.redirect(new URL("/login", req.url));
-}
+import { auth } from "@/lib/auth";
+import { NextResponse } from "next/server";
+
+export default auth((req) => {
+  if (!req.auth?.user?.id) return NextResponse.redirect(new URL("/login", req.url));
+  return NextResponse.next();
+});
+
 export const config = { matcher: ["/dashboard/:path*", "/settings/:path*", "/call/:path*", "/studio/:path*"] };

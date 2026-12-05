@@ -1,30 +1,65 @@
 # Avatara — AI character calls
 ## Setup
-`cp .env.example .env.local` → fill values → `npm install` → `npx prisma migrate dev --name init` → `npm run db:seed` → `npm run dev` (then `npm run typecheck`).
-Set `APP_MODE=mock` to run without external APIs (UI/DB only; never implies real conversion).
+In PowerShell from the repository root, copy `.env.example` to `.env.local`, configure it, then run:
+
+```powershell
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm install
+npx prisma migrate dev
+npm run db:seed
+npm run dev
+```
+
+Run `npm run typecheck` to validate TypeScript.
+Set `APP_MODE=mock` to avoid external integrations. Mock AI output is labeled and never represents real conversion or animation.
 ## Environment
 | Variable | Get it from | Needed for |
 |---|---|---|
 | DATABASE_URL | your MySQL host | everything |
 | AUTH_SECRET, NEXTAUTH_URL | `openssl rand -base64 32`; app URL | sign-in |
-| DID_API_KEY, DID_AGENT_ID | D-ID Studio (v4 expressive avatar agent) | avatar sessions |
+| SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM | your SMTP provider (optional) | transactional email; configured SMTP takes priority |
+| GMAIL_USER, GMAIL_APP_PASSWORD | Gmail address and a Google App Password (fallback only when SMTP credentials are absent) | transactional email fallback |
+| DID_API_KEY, DID_AGENT_ID | Existing optional D-ID call flow | legacy `/call` sessions only; not required by Studio |
 | LIVEKIT_URL/API_KEY/API_SECRET | LiveKit Cloud project | mic room + token route |
 | VOICE_PROVIDER, VOICE_PROVIDER_API_KEY | registered provider account and credentials | server-side provider adapter |
+| AI_DEVICE, MODEL_DIR, MODEL_CACHE_DIR, AI_ENGINE_ENV, GPU_MEMORY_LIMIT | AI engine environment | optional GPU/model configuration; Colab-specific setup remains in the notebook |
 | CLOUDFLARE_R2_* | R2 bucket + API token; set bucket CORS to allow PUT from your origin | uploads |
 | WORKER_SECRET | any random string | media worker auth |
+| AVATARA_APP_URL | Next.js origin reachable by the AI service | internal usage callbacks; server-to-server only |
 Secrets are server-only; never use NEXT_PUBLIC_ for them.
 ## API
-POST /api/register · /api/auth/* · GET /api/me · GET,POST /api/characters · PATCH,DELETE /api/characters/:id · GET,POST /api/voices · DELETE /api/voices/:id · POST /api/uploads/sign · DELETE /api/assets/:id · GET,POST /api/sessions · POST /api/sessions/:id/end · POST /api/livekit/token · GET,POST /api/integrations (POST runs live tests) · GET /api/worker/sessions/:id (header x-worker-secret)
-## Required external worker (not Vercel)
-D-ID echo sessions need a persistent backend participant: fetch the echo token from /api/worker/sessions/:id, join D-ID's LiveKit room with it, read the user's mic from the app's LiveKit room `session-<id>`, run it through a real-time voice converter, and stream pcm16/mp3/wav bytes on topic `did.audio-stream`. Minimum: one always-on Node/Python process (Fly, Railway, a VM). Blocked until a real-time voice-conversion provider is chosen.
+POST /api/register · POST /api/email/verification/confirm · POST /api/email/verification/resend · /api/auth/* · GET /api/me · GET,POST /api/characters · PATCH,DELETE /api/characters/:id · GET,POST /api/voices · DELETE /api/voices/:id · POST /api/uploads/sign · DELETE /api/assets/:id · GET,POST /api/sessions · POST /api/sessions/:id/end · POST /api/livekit/token · GET,POST /api/integrations (POST runs live tests) · GET /api/worker/sessions/:id (header x-worker-secret)
+
+### Email verification
+
+New password accounts must verify their email before signing in or using protected API features. The app stores only a SHA-256 hash of a random, single-use token; links expire after 24 hours. Open `/verify-email` to submit a resend request. Resend responses do not disclose whether an address has an account, and sends are rate-limited.
+
+Configure all of `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASSWORD` to use your SMTP server. `SMTP_PORT` defaults to 587 (port 465 uses TLS), and `SMTP_FROM` defaults to `SMTP_USER`. If those SMTP credentials are absent, the app uses Gmail only when both `GMAIL_USER` and `GMAIL_APP_PASSWORD` are configured. Create a Google App Password with 2-Step Verification enabled; do not use your regular Gmail password. A partially configured SMTP provider or a delivery failure is reported as an error and does not trigger a Gmail fallback. Keep all mail credentials server-side and out of `NEXT_PUBLIC_*`.
+
+Apply the email verification migration with `npx prisma migrate dev` locally or `npx prisma migrate deploy` in production. Existing accounts are unverified after migration; they can request a verification email from `/verify-email`.
+
+The email lifecycle E2E test uses a local fake SMTP sink and the configured development database; it creates and removes temporary test accounts and does not send external email:
+
+```powershell
+$env:RUN_EMAIL_VERIFICATION_E2E = "1"
+npx tsx --test src/services/email-verification.e2e.test.ts
+Remove-Item Env:RUN_EMAIL_VERIFICATION_E2E
+```
+## Existing optional call flow
+The older `/call` route retains its D-ID/LiveKit integration. It is separate from the Studio modes below and is not required for image animation or the Python voice engine.
 ## AI Avatar Studio (/studio)
 Browser output: portrait preview plus audio from the selected engine. The raw microphone is never sent to speakers. The current Python engine returns explicitly labeled simulated test audio and does not convert speech.
 
-Voice provider setup: add a verified adapter in `src/services/voice.ts`, configure `VOICE_PROVIDER` and `VOICE_PROVIDER_API_KEY`, and keep direct provider credentials off the browser. The previous `/api/voice/ticket` Resemble path remains available, but `/studio` now uses the Python engine ticket flow documented below. Existing Resemble Live VC support requires a Live VC server domain and API key in `RESEMBLE_BASE_URL` and `RESEMBLE_API_KEY`; Resemble Detect hosts are rejected. Basic-auth accounts require a proxy worker.
+Voice provider setup: `/studio` uses the independent Python engine ticket flow documented below. The older `/api/voice/ticket` Resemble path remains separate. Direct provider credentials must remain server-side.
 
-Portrait animation setup: implement or deploy a persistent GPU worker that accepts `POST /sessions` with `{ portraitUrl, characterId, studioSessionId }` and bearer `ANIMATION_WORKER_TOKEN`, then returns `{ id, videoStreamUrl }`. Configure `ANIMATION_PROVIDER`, `ANIMATION_WORKER_URL`, and `ANIMATION_WORKER_TOKEN`. The app refuses to report static images as animated and renders the worker stream only when a usable stream URL is supplied.
+Studio modes:
+- **Image Animation** uses a saved/uploaded portrait and camera. A compatible worker is optional but must accept the signaling contract below; without it, mock mode reports a static portrait, not animation.
+- **Voice Changer** uses a saved profile, mic capture, and Python WebSocket stream. Current engine output is a test tone, not voice conversion.
+- **Combined Avatar** starts both services with one persistent `AvatarSession` id and keeps their status independent. Service startup offset is measured, but frame-level lip synchronization is not implemented.
 
-Test voice: Studio → pick character → Start avatar → speak (wired headphones). Watch state, latency, buffer, underruns. Test OBS audio meter separately from video.
+Portrait worker setup: configure `ANIMATION_PROVIDER`, `ANIMATION_WORKER_URL`, and server-only `ANIMATION_WORKER_TOKEN`. The worker must accept `POST /sessions` with `{ portraitUrl, characterId, studioSessionId, cameraOffer: { type: "offer", sdp } }`, then return `{ id, cameraAnswer: { type: "answer", sdp } }`; it receives the user's camera track via WebRTC and returns animated video on that peer connection. `DELETE /sessions/{id}` stops the worker session. Configure reachable ICE/TURN infrastructure as appropriate for the deployment. This is a worker contract, not a bundled model.
+
+Voice samples can be selected from saved profiles, uploaded as audio, or recorded in the Studio. New samples are stored through the existing R2 flow and remain `PENDING` until a real enrollment/conversion model is connected.
 
 OBS: the browser cannot create system-wide virtual camera or virtual microphone devices. Capture the Studio window with OBS, enable OBS Virtual Camera for calling-app video, and use a virtual audio cable/OBS desktop bridge for converted microphone audio.
 CONTACT_EMAIL (optional) shows an address on the landing page. Contact form stores rows in ContactInquiry.
@@ -35,7 +70,7 @@ The Next.js App Router remains the application backend and source of truth for A
 
 ### Windows 11 local setup
 
-1. Keep the existing Node.js setup and MySQL database running. Add the five `AI_ENGINE_*` variables from `.env.example` to the root `.env.local`.
+1. Keep the existing Node.js setup and MySQL database running. Add the `AI_ENGINE_*` variables and `AVATARA_APP_URL` from `.env.example` to the root `.env.local`.
 2. Generate two independent random values of at least 32 characters with `python -c "import secrets;print(secrets.token_urlsafe(32))"`. Use one as `AI_ENGINE_INTERNAL_TOKEN` in both root `.env.local` and `ai-engine/.env`; use the other as `AI_ENGINE_SESSION_SECRET` in both. These values are server-only. Do not prefix them with `NEXT_PUBLIC_`.
 3. In PowerShell from the repository root:
 
@@ -45,6 +80,7 @@ The Next.js App Router remains the application backend and source of truth for A
    python -m pip install -r ai-engine\requirements-dev.txt
    if (-not (Test-Path ai-engine\.env)) { Copy-Item ai-engine\.env.example ai-engine\.env }
    # Edit ai-engine\.env and use the same two secret values as .env.local.
+   # Set AVATARA_APP_URL=http://127.0.0.1:3000 in both environments.
    python -m uvicorn app.main:app --app-dir ai-engine --env-file ai-engine\.env --host 127.0.0.1 --port 8000 --ws-max-size 25000 --ws-max-queue 1
    ```
 
@@ -65,6 +101,15 @@ The Next.js App Router remains the application backend and source of truth for A
 - For deployment, keep `AI_ENGINE_URL` on a private service network where possible, use HTTPS for server-to-server traffic and WSS for browser streaming, and configure the exact web-app origins. The local HTTP/WS settings are development-only.
 - The engine's profile cache is in-memory only. Prisma remains authoritative; Next.js re-registers the selected profile before each connection. Existing voice samples continue to upload to R2. FastAPI validates the supplied sample metadata but does not download, persist, prepare or train on sample audio in this mock phase.
 - The service exposes `GET /health`, internal `POST /api/voices/enroll`, `GET /api/voices?owner_id=...`, `GET /api/voices/{voice_id}?owner_id=...`, `DELETE /api/voices/{voice_id}?owner_id=...`, and `WS /api/voice/stream`.
+- Prisma records each Studio mode, per-service status, and usage wallet. Apply the pending MySQL migrations with `npx prisma migrate deploy` (or `npx prisma migrate dev` in development) before registering accounts or using the updated Studio endpoints.
+
+### Usage wallet
+
+New accounts receive 30 trial seconds in the same transaction that creates the account. Trial and purchased seconds share one wallet across Studio modes; usage consumes trial time first. `GET /api/usage` returns balances, the active billable session, and recent session history. The Prisma ledger records each grant and deduction.
+
+Billing begins only when a non-simulated Python engine reports its first processing frame through authenticated `/api/internal/usage/*` callbacks. The engine sends server-to-server heartbeats every five seconds; Next.js uses database timestamps and wallet row locks, permits only one active billable session per account, and releases stale sessions after a 15-second heartbeat lease. The browser does not submit elapsed time or balances. Mock audio is not billed.
+
+No payment provider or purchase flow is configured, so purchased time remains zero until a separately approved payment integration credits it. The bundled engine is mock-only, therefore no current Studio mode performs billable real AI inference. Camera-driven animation workers must integrate the same internal usage callbacks before their processing can be billed.
 
 ### Streaming protocol
 
@@ -90,4 +135,6 @@ With the service running, interactive OpenAPI docs are at `http://127.0.0.1:8000
 
 ### Future model and cloud work
 
-No model weights are installed or downloaded. Seed-VC, RVC and other model selection remains open pending a separate maintenance, dependency and commercial-license review. The `VoiceEngine` interface and registry are the model seam. Modal/RunPod deployment, durable session coordination, R2 sample fetching/preparation, real streaming inference and production observability still need implementation and approval; this service does not create GPU resources or incur cloud costs.
+No model weights are installed or downloaded. The current Python implementation is a mock engine, not a voice conversion model. [Seed-VC](https://github.com/Plachtaa/seed-vc) advertises real-time voice conversion, but its GitHub repository is archived and GPL-3.0; it is not selected pending maintenance and licensing review. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) is an image-animation candidate, but its standard inference pipeline is not a live webcam streaming server. Its repository notes that InsightFace model weights are for non-commercial research and must be replaced for commercial use. Neither model is integrated or tested here.
+
+The `VoiceEngine` interface and registry are the existing voice-model seam. Model loading/unloading, GPU resource scheduling, Lightning AI deployment, persistent model storage, R2 sample preparation, and real inference remain future work; no paid GPU resources are provisioned. The FastAPI service stays portable as a standalone ASGI app, but there is not yet a Lightning-specific deployment entrypoint or verified deployment runbook.

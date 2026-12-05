@@ -9,6 +9,11 @@ class Settings:
     session_secret: str
     allowed_origins: frozenset[str]
     max_chunk_ms: int
+    ai_device: str
+    model_dir: str
+    model_cache_dir: str
+    ai_engine_env: str
+    gpu_memory_limit: int | None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -20,6 +25,15 @@ class Settings:
             max_chunk_ms = int(os.getenv("AI_ENGINE_MAX_CHUNK_MS", "200"))
         except ValueError as exc:
             raise RuntimeError("AI_ENGINE_MAX_CHUNK_MS must be an integer.") from exc
+        gpu_memory_limit_raw = os.getenv("GPU_MEMORY_LIMIT", "").strip()
+        gpu_memory_limit: int | None = None
+        if gpu_memory_limit_raw:
+            try:
+                gpu_memory_limit = int(gpu_memory_limit_raw)
+            except ValueError as exc:
+                raise RuntimeError("GPU_MEMORY_LIMIT must be an integer number of MiB.") from exc
+            if gpu_memory_limit <= 0:
+                raise RuntimeError("GPU_MEMORY_LIMIT must be greater than zero.")
         if not 20 <= max_chunk_ms <= 500:
             raise RuntimeError("AI_ENGINE_MAX_CHUNK_MS must be between 20 and 500.")
         return cls(
@@ -28,6 +42,11 @@ class Settings:
             session_secret=os.getenv("AI_ENGINE_SESSION_SECRET", ""),
             allowed_origins=frozenset(item.strip() for item in origins.split(",") if item.strip()),
             max_chunk_ms=max_chunk_ms,
+            ai_device=os.getenv("AI_DEVICE", "auto").lower(),
+            model_dir=os.getenv("MODEL_DIR", "./models"),
+            model_cache_dir=os.getenv("MODEL_CACHE_DIR", "./.model-cache"),
+            ai_engine_env=os.getenv("AI_ENGINE_ENV", "development").lower(),
+            gpu_memory_limit=gpu_memory_limit,
         )
 
     def validate_startup(self) -> None:

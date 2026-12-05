@@ -14,7 +14,6 @@ export function configStatus() {
   if (isMockMode()) {
     const base = Object.fromEntries((Object.keys(REQUIRED) as IntegrationKey[]).map((k) => [k, { configured: false, missing: REQUIRED[k].filter((v) => !process.env[v]) }])) as Record<IntegrationKey, { configured: boolean; missing: string[] }>;
     base.voice = { configured: true, missing: [] };
-    base.animation = { configured: true, missing: [] };
     return base;
   }
   return Object.fromEntries((Object.keys(REQUIRED) as IntegrationKey[]).map((k) => {

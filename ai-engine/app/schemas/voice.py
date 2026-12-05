@@ -20,7 +20,7 @@ class VoiceEnrollment(BaseModel):
     @field_validator("mime_type")
     @classmethod
     def validate_mime_type(cls, value: str | None) -> str | None:
-        if value is not None and value not in ALLOWED_AUDIO_TYPES:
+        if value is not None and value.split(";", 1)[0].strip().lower() not in ALLOWED_AUDIO_TYPES:
             raise ValueError("Unsupported audio sample MIME type.")
         return value
 

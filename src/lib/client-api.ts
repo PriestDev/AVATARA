@@ -1,5 +1,15 @@
+export function redirectToLogin() {
+  if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+    window.location.replace("/login");
+  }
+}
+
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
+  if (r.status === 401) {
+    redirectToLogin();
+    throw new Error("Unauthorized");
+  }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((d as { error?: string }).error ?? "Request failed.");
   return d as T;

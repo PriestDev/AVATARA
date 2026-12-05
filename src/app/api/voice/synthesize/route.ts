@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return fail("Invalid speech request.");
   const voice = await db.voice.findFirst({
     where: { id: parsed.data.voiceId, userId, status: "READY" },
-    select: { provider: true, providerVoiceId: true, language: true },
+    select: { provider: true, providerVoiceId: true },
   });
   if (!voice?.providerVoiceId) return fail("Ready voice clone not found.", 404);
   const providerVoiceId = voice.providerVoiceId;

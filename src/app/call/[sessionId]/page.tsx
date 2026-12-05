@@ -5,6 +5,7 @@ import { Room, RoomEvent, Track } from "livekit-client";
 import { Mic, MicOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EndCallDialog } from "@/components/call/end-call-dialog";
+import { redirectToLogin } from "@/lib/client-api";
 
 type Phase = "connecting" | "waiting" | "connected" | "reconnecting" | "ended" | "error";
 const PHASE: Record<Phase, string> = { connecting: "Connecting", waiting: "Waiting for avatar", connected: "Avatar connected", reconnecting: "Reconnecting", ended: "Ended", error: "Error" };
@@ -34,7 +35,7 @@ export default function CallPage() {
     r.connect(c.url, c.token).then(() => setPhase("waiting")).catch(() => { setPhase("error"); setErr("Could not join the avatar room. The session may have expired."); });
     // Mic goes to our own LiveKit room for the (external) media worker. D-ID echo sessions ignore the user's mic.
     fetch("/api/livekit/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId }) })
-      .then(async (res) => { const d = await res.json(); if (!res.ok) throw new Error(d.error ?? "LiveKit unavailable."); const m = new Room(); micRoom.current = m; await m.connect(d.url, d.token); await m.localParticipant.setMicrophoneEnabled(true); setMic("on"); })
+      .then(async (res) => { if (res.status === 401) { redirectToLogin(); return; } const d = await res.json(); if (!res.ok) throw new Error(d.error ?? "LiveKit unavailable."); const m = new Room(); micRoom.current = m; await m.connect(d.url, d.token); await m.localParticipant.setMicrophoneEnabled(true); setMic("on"); })
       .catch((e: Error) => { setMic("unavailable"); setMicErr(e.message || "Microphone unavailable."); });
     return () => { r.disconnect(); micRoom.current?.disconnect(); };
   }, [sessionId]);

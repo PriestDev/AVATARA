@@ -14,7 +14,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const email = p.data.email.toLowerCase();
       if (!rateLimit(`login:${email}`, 10, 15 * 60_000)) return null;
       const u = await db.user.findUnique({ where: { email } });
-      if (!u?.passwordHash || !(await bcrypt.compare(p.data.password, u.passwordHash))) return null;
+      if (!u?.emailVerified || !u.passwordHash || !(await bcrypt.compare(p.data.password, u.passwordHash))) return null;
       return { id: u.id, name: u.name, email: u.email };
     },
   })],
