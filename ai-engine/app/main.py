@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.routes import health, streaming, voices
+from app.routes import conversion, health, streaming, voices
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(voices.router)
 app.include_router(streaming.router)
+app.include_router(conversion.router)
 
 
 @app.exception_handler(Exception)

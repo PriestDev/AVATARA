@@ -63,6 +63,49 @@ export async function registerEngineVoice(voice: {
   if (!response.ok) throw new AiEngineError("The Python AI engine rejected voice registration.", 502);
 }
 
+export async function convertVoiceFile(input: {
+  voiceId: string;
+  ownerId: string;
+  source: File;
+  reference: Blob;
+  referenceName: string;
+  referenceType: string;
+}) {
+  const endpoint = `${apiBaseUrl()}/api/voice/convert`;
+  const form = new FormData();
+  form.set("voice_id", input.voiceId);
+  form.set("owner_id", input.ownerId);
+  form.set("source", input.source, input.source.name);
+  form.set("reference", input.reference, input.referenceName);
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${requiredSecret("AI_ENGINE_INTERNAL_TOKEN")}`,
+    },
+    body: form,
+    cache: "no-store",
+    signal: AbortSignal.timeout(180_000),
+  }).catch(() => null);
+  if (!response) throw new AiEngineError("Could not reach the Python AI engine.", 502);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const status = [400, 413, 415, 422, 503].includes(response.status) ? response.status : 502;
+    throw new AiEngineError(
+      (data as { detail?: string }).detail ?? "Seed-VC audio conversion failed.",
+      status,
+    );
+  }
+  if (response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "audio/wav") {
+    throw new AiEngineError("The Python AI engine returned an unexpected audio format.", 502);
+  }
+  const output = new Uint8Array(await response.arrayBuffer());
+  if (output.byteLength < 12 || String.fromCharCode(...output.slice(0, 4)) !== "RIFF"
+    || String.fromCharCode(...output.slice(8, 12)) !== "WAVE") {
+    throw new AiEngineError("The Python AI engine returned an invalid WAV file.", 502);
+  }
+  return output;
+}
+
 export function createVoiceStreamTicket(input: {
   userId: string;
   voiceId: string;

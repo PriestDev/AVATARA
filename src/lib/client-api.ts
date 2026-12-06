@@ -4,11 +4,27 @@ export function redirectToLogin() {
   }
 }
 
+export class AuthenticationRedirectError extends Error {
+  constructor() {
+    super("Authentication required.");
+    this.name = "AuthenticationRedirectError";
+  }
+}
+
+function isLoginRedirect(response: Response) {
+  if (!response.redirected || typeof window === "undefined") return false;
+  try {
+    return new URL(response.url, window.location.href).pathname.replace(/\/+$/, "") === "/login";
+  } catch {
+    return false;
+  }
+}
+
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
-  if (r.status === 401) {
+  if (r.status === 401 || isLoginRedirect(r)) {
     redirectToLogin();
-    throw new Error("Unauthorized");
+    throw new AuthenticationRedirectError();
   }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((d as { error?: string }).error ?? "Request failed.");

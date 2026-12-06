@@ -2,6 +2,7 @@ import os
 import time
 import unittest
 import uuid
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("AI_ENGINE_MODE", "mock")
 os.environ.setdefault("AI_ENGINE_INTERNAL_TOKEN", "test-internal-token-" + "x" * 24)
@@ -65,6 +66,48 @@ class EngineApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 401)
+
+    def test_file_conversion_requires_service_credential(self) -> None:
+        response = self.client.post(
+            "/api/voice/convert",
+            data={"voice_id": self.voice_id, "owner_id": self.owner_id},
+            files={
+                "source": ("source.wav", b"RIFF", "audio/wav"),
+                "reference": ("reference.wav", b"RIFF", "audio/wav"),
+            },
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_file_conversion_rejects_unsupported_audio_type(self) -> None:
+        response = self.client.post(
+            "/api/voice/convert",
+            headers=self.internal_headers,
+            data={"voice_id": self.voice_id, "owner_id": self.owner_id},
+            files={
+                "source": ("source.bin", b"not audio", "application/octet-stream"),
+                "reference": ("reference.wav", b"RIFF", "audio/wav"),
+            },
+        )
+        self.assertEqual(response.status_code, 415)
+
+    @patch("app.routes.conversion.get_file_engine")
+    def test_file_conversion_returns_remote_wav(self, convert_file: AsyncMock) -> None:
+        wav = b"RIFF\x04\x00\x00\x00WAVE"
+        engine = convert_file.return_value
+        engine.convert_file = AsyncMock(return_value=wav)
+        response = self.client.post(
+            "/api/voice/convert",
+            headers=self.internal_headers,
+            data={"voice_id": self.voice_id, "owner_id": self.owner_id},
+            files={
+                "source": ("source.wav", wav, "audio/wav"),
+                "reference": ("reference.wav", wav, "audio/wav"),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "audio/wav")
+        self.assertEqual(response.content, wav)
+        engine.convert_file.assert_awaited_once()
 
     def test_stream_returns_mock_audio_and_processing_stats(self) -> None:
         ticket = self._ticket()

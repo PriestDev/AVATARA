@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/client-api";
+import { api, AuthenticationRedirectError } from "@/lib/client-api";
 
 type QuotePack = {
   id: string;
@@ -47,7 +47,10 @@ export default function TopUpPage() {
   useEffect(() => {
     api<Quotes>("/api/top-ups/quote")
       .then(setQuotes)
-      .catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Could not load time packs."));
+      .catch((error: unknown) => {
+        if (error instanceof AuthenticationRedirectError) return;
+        setLoadError(error instanceof Error ? error.message : "Could not load time packs.");
+      });
   }, []);
 
   useEffect(() => {
@@ -72,6 +75,7 @@ export default function TopUpPage() {
         }
       } catch (error) {
         if (stopped) return;
+        if (error instanceof AuthenticationRedirectError) return;
         setStatusError(error instanceof Error ? error.message : "Could not verify this payment yet.");
         if (attempt < 30) timer = window.setTimeout(checkStatus, 8_000);
       }
@@ -94,6 +98,7 @@ export default function TopUpPage() {
       });
       window.location.assign(result.checkoutUrl);
     } catch (error) {
+      if (error instanceof AuthenticationRedirectError) return;
       setCheckoutError(error instanceof Error ? error.message : "Could not start checkout.");
       setCheckoutBusy("");
     }

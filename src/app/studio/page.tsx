@@ -43,7 +43,7 @@ const VOICE_LABEL: Record<VoiceState, string> = {
 };
 const MODES: Array<{ id: StudioMode; title: string; description: string }> = [
   { id: "IMAGE_ANIMATION", title: "Image Animation", description: "Animate a selected portrait from your camera using a configured worker." },
-  { id: "VOICE_CHANGER", title: "Voice Changer", description: "Stream your microphone through the independent Python voice engine." },
+  { id: "VOICE_CHANGER", title: "Voice Changer", description: "Stream your microphone or convert an uploaded recording." },
   { id: "COMBINED", title: "Combined Avatar", description: "Coordinate portrait animation and voice streaming in one session." },
 ];
 const formatTimer = (seconds: number | undefined) => seconds === undefined
@@ -74,6 +74,8 @@ export default function Studio() {
   const [notice, setNotice] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [usage, setUsage] = useState<UsageSummary>();
+  const [sourceAudio, setSourceAudio] = useState<File>();
+  const [convertedAudioUrl, setConvertedAudioUrl] = useState("");
 
   const [sessionId, setSessionId] = useState("");
   const voiceClient = useRef<PythonVoiceClient>();
@@ -142,6 +144,10 @@ export default function Studio() {
     document.addEventListener("fullscreenchange", updateFullscreen);
     return () => document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
+
+  useEffect(() => () => {
+    if (convertedAudioUrl) URL.revokeObjectURL(convertedAudioUrl);
+  }, [convertedAudioUrl]);
 
   useEffect(() => {
     if (voiceState !== "error" || !sessionId) return;
@@ -227,6 +233,57 @@ export default function Studio() {
     } finally {
       setBusy(false);
       setUploadProgress(null);
+    }
+  }
+
+  function selectSourceAudio(file?: File) {
+    if (!file) return;
+    const mimeType = file.type.split(";", 1)[0].trim().toLowerCase();
+    if (!["audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/webm", "audio/ogg"].includes(mimeType)) {
+      setError("Use an MP3, WAV, M4A, WebM, or OGG source recording.");
+      return;
+    }
+    if (file.size < 1 || file.size > 20 * 1024 * 1024) {
+      setError("Source recording must be no larger than 20 MB.");
+      return;
+    }
+    setError("");
+    setSourceAudio(file);
+    setConvertedAudioUrl("");
+  }
+
+  async function convertRecording() {
+    if (!sourceAudio || !voiceId || voiceId === "mock-simulated") {
+      setError("Choose a source recording and a saved reference voice.");
+      return;
+    }
+    if (!consent) {
+      setError("Confirm you have permission to use this recording and voice.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const form = new FormData();
+      form.set("voiceId", voiceId);
+      form.set("source", sourceAudio, sourceAudio.name);
+      const response = await fetch("/api/voice/convert", { method: "POST", body: form, cache: "no-store" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? "Voice conversion failed.");
+      }
+      if (response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "audio/wav") {
+        throw new Error("The conversion service returned an unsupported audio format.");
+      }
+      const output = await response.blob();
+      if (output.size < 12) throw new Error("The conversion service returned an empty audio file.");
+      setConvertedAudioUrl(URL.createObjectURL(output));
+      setNotice("Conversion complete. Play the generated WAV below.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -554,6 +611,15 @@ export default function Studio() {
             <div className="grid grid-cols-2 gap-3">
               <UploadZone compact label="Upload sample" accept="audio/*" onFile={(file) => file && void saveVoiceSample(file)} />
               <VoiceRecorder disabled={busy || active} onRecorded={(file) => void saveVoiceSample(file)} />
+            </div>
+            <div className="space-y-2 border-t border-neutral-800 pt-3">
+              <p className="text-xs font-medium text-neutral-300">File-based voice conversion</p>
+              <UploadZone compact label={sourceAudio ? sourceAudio.name : "Choose source recording (≤ 20 MB)"} accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/webm,audio/ogg" onFile={selectSourceAudio} />
+              <Button type="button" className="w-full" disabled={busy || active || !sourceAudio || !voiceId || voiceId === "mock-simulated"} onClick={() => void convertRecording()}>
+                {busy ? "Converting…" : "Convert recording"}
+              </Button>
+              {convertedAudioUrl && <audio className="w-full" controls src={convertedAudioUrl}>Your browser cannot play this WAV file.</audio>}
+              <p className="text-[11px] text-neutral-500">Uses the selected profile’s uploaded sample as the reference. Source and reference are limited to 20 MB each; the inference service enforces duration limits.</p>
             </div>
             <Button type="button" variant="outline" disabled={!voiceActive} className="w-full" onClick={() => { const next = !muted; setMuted(next); if (voiceClient.current) voiceClient.current.muted = next; }}>
               {muted ? <MicOff size={14} /> : <Mic size={14} />}{muted ? "Unmute input" : "Mute input"}

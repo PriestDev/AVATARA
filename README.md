@@ -25,6 +25,7 @@ Set `APP_MODE=mock` to avoid external integrations. Mock AI output is labeled an
 | LIVEKIT_URL/API_KEY/API_SECRET | LiveKit Cloud project | mic room + token route |
 | VOICE_PROVIDER, VOICE_PROVIDER_API_KEY | registered provider account and credentials | server-side provider adapter |
 | AI_DEVICE, MODEL_DIR, MODEL_CACHE_DIR, AI_ENGINE_ENV, GPU_MEMORY_LIMIT | AI engine environment | optional GPU/model configuration; Colab-specific setup remains in the notebook |
+| SEEDVC_REMOTE_URL, SEEDVC_REMOTE_TOKEN | temporary Kaggle Quick Tunnel URL and shared bearer secret | `ai-engine/.env` only; test-only file conversion |
 | CLOUDFLARE_R2_* | R2 bucket + API token; set bucket CORS to allow PUT from your origin | uploads |
 | WORKER_SECRET | any random string | media worker auth |
 | AVATARA_APP_URL | Next.js origin reachable by the AI service | internal usage callbacks; server-to-server only |
@@ -56,12 +57,12 @@ Voice provider setup: `/studio` uses the independent Python engine ticket flow d
 
 Studio modes:
 - **Image Animation** uses a saved/uploaded portrait and camera. A compatible worker is optional but must accept the signaling contract below; without it, mock mode reports a static portrait, not animation.
-- **Voice Changer** uses a saved profile, mic capture, and Python WebSocket stream. Current engine output is a test tone, not voice conversion.
+- **Voice Changer** keeps the existing mic/WebSocket path and also offers temporary file conversion: upload a source recording, use the selected saved profile's R2 reference sample, and play the returned WAV. File conversion requires the separate Kaggle setup described in [SEEDVC_KAGGLE_TESTING.md](docs/SEEDVC_KAGGLE_TESTING.md); without it, the existing live engine remains mock-only.
 - **Combined Avatar** starts both services with one persistent `AvatarSession` id and keeps their status independent. Service startup offset is measured, but frame-level lip synchronization is not implemented.
 
 Portrait worker setup: configure `ANIMATION_PROVIDER`, `ANIMATION_WORKER_URL`, and server-only `ANIMATION_WORKER_TOKEN`. The worker must accept `POST /sessions` with `{ portraitUrl, characterId, studioSessionId, cameraOffer: { type: "offer", sdp } }`, then return `{ id, cameraAnswer: { type: "answer", sdp } }`; it receives the user's camera track via WebRTC and returns animated video on that peer connection. `DELETE /sessions/{id}` stops the worker session. Configure reachable ICE/TURN infrastructure as appropriate for the deployment. This is a worker contract, not a bundled model.
 
-Voice samples can be selected from saved profiles, uploaded as audio, or recorded in the Studio. New samples are stored through the existing R2 flow and remain `PENDING` until a real enrollment/conversion model is connected.
+Voice samples can be selected from saved profiles, uploaded as audio, or recorded in the Studio. New samples are stored through the existing R2 flow and remain `PENDING`; the temporary file-conversion path uses the uploaded sample directly as the reference without changing enrollment status.
 
 OBS: the browser cannot create system-wide virtual camera or virtual microphone devices. Capture the Studio window with OBS, enable OBS Virtual Camera for calling-app video, and use a virtual audio cable/OBS desktop bridge for converted microphone audio.
 CONTACT_EMAIL (optional) shows an address on the landing page. Contact form stores rows in ContactInquiry.
@@ -139,6 +140,6 @@ With the service running, interactive OpenAPI docs are at `http://127.0.0.1:8000
 
 ### Future model and cloud work
 
-No model weights are installed or downloaded. The current Python implementation is a mock engine, not a voice conversion model. [Seed-VC](https://github.com/Plachtaa/seed-vc) advertises real-time voice conversion, but its GitHub repository is archived and GPL-3.0; it is not selected pending maintenance and licensing review. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) is an image-animation candidate, but its standard inference pipeline is not a live webcam streaming server. Its repository notes that InsightFace model weights are for non-commercial research and must be replaced for commercial use. Neither model is integrated or tested here.
+No model weights are bundled. The normal Python WebSocket implementation remains mock-only. A separate, opt-in temporary file bridge can proxy uploads to a user-managed Kaggle Seed-VC process; it uses Seed-VC's file inference entrypoint and is not included in the live streaming engine. The bridge has not been validated against a live Kaggle model or used for a successful conversion in this repository. Review Seed-VC's archived GPL-3.0 license and model-weight terms before use. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) is an image-animation candidate, but its standard inference pipeline is not a live webcam streaming server. Its repository notes that InsightFace model weights are for non-commercial research and must be replaced for commercial use.
 
 The `VoiceEngine` interface and registry are the existing voice-model seam. Model loading/unloading, GPU resource scheduling, Lightning AI deployment, persistent model storage, R2 sample preparation, and real inference remain future work; no paid GPU resources are provisioned. The FastAPI service stays portable as a standalone ASGI app, but there is not yet a Lightning-specific deployment entrypoint or verified deployment runbook.

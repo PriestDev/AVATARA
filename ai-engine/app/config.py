@@ -14,6 +14,8 @@ class Settings:
     model_cache_dir: str
     ai_engine_env: str
     gpu_memory_limit: int | None
+    seedvc_remote_url: str
+    seedvc_remote_token: str
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -47,6 +49,8 @@ class Settings:
             model_cache_dir=os.getenv("MODEL_CACHE_DIR", "./.model-cache"),
             ai_engine_env=os.getenv("AI_ENGINE_ENV", "development").lower(),
             gpu_memory_limit=gpu_memory_limit,
+            seedvc_remote_url=os.getenv("SEEDVC_REMOTE_URL", "").rstrip("/"),
+            seedvc_remote_token=os.getenv("SEEDVC_REMOTE_TOKEN", ""),
         )
 
     def validate_startup(self) -> None:
@@ -56,6 +60,11 @@ class Settings:
             raise RuntimeError("AI_ENGINE_INTERNAL_TOKEN must contain at least 32 characters.")
         if len(self.session_secret) < 32:
             raise RuntimeError("AI_ENGINE_SESSION_SECRET must contain at least 32 characters.")
+        if self.seedvc_remote_url or self.seedvc_remote_token:
+            if not self.seedvc_remote_url or len(self.seedvc_remote_token) < 32:
+                raise RuntimeError(
+                    "SEEDVC_REMOTE_URL and a SEEDVC_REMOTE_TOKEN of at least 32 characters are both required."
+                )
 
 
 settings = Settings.from_env()

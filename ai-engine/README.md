@@ -21,12 +21,15 @@ python -m uvicorn app.main:app --app-dir ai-engine --env-file ai-engine\.env --h
 
 The Next.js environment also needs `AI_ENGINE_URL=http://127.0.0.1:8000`, `AI_ENGINE_PUBLIC_URL=ws://127.0.0.1:8000`, and `AI_ENGINE_MODE=mock`.
 
+For temporary file-based Seed-VC tests, keep `SEEDVC_REMOTE_URL` and `SEEDVC_REMOTE_TOKEN` only in `ai-engine/.env`. They point the server-side file proxy at the authenticated Kaggle tunnel; do not copy them into Next.js or `NEXT_PUBLIC_*`.
+
 ## Endpoints
 
 - `GET /health` — public process/mode check.
 - `POST /api/voices/enroll` — internal bearer-authenticated metadata registration.
 - `GET /api/voices?owner_id=...`, `GET /api/voices/{voice_id}?owner_id=...`, `DELETE /api/voices/{voice_id}?owner_id=...` — internal bearer-authenticated profile operations, always owner-scoped.
 - `WS /api/voice/stream` — HMAC-ticket authentication via the `Sec-WebSocket-Protocol` header.
+- `POST /api/voice/convert` — internal bearer-authenticated multipart proxy to the optional Kaggle Seed-VC service.
 
 Voice metadata is cached in memory for the process lifetime. Prisma/MySQL is authoritative. The mock engine emits a generated tone, not transformed microphone speech. No model or GPU is required.
 
@@ -43,11 +46,11 @@ Set-Location ai-engine
 python -m unittest discover -s tests -v
 ```
 
-Model selection, R2 sample download/preparation, real inference, distributed session state, GPU resource management, and Lightning AI/RunPod deployment remain future work. No GPU resources are provisioned by this service.
+The WebSocket engine remains mock-only. The optional temporary file conversion adapter downloads the selected user's reference sample from R2 through Next.js, validates upload sizes/types, and proxies to the Kaggle Seed-VC API. It does not enroll/train voices or meter Studio usage. See [the temporary Kaggle guide](../docs/SEEDVC_KAGGLE_TESTING.md); no Kaggle inference or output playback has been verified from this repository.
 
 ## Portable GPU development
 
-For isolated GPU testing, use `notebooks/avatara_gpu_development.ipynb`. The notebook checks CUDA, PyTorch, VRAM and the existing mock engine, but it does not bundle or load real portrait-animation or voice-conversion models.
+For isolated GPU testing, use `notebooks/avatara_gpu_development.ipynb`. The separate [Seed-VC Kaggle guide](../docs/SEEDVC_KAGGLE_TESTING.md) and `notebooks/seedvc_kaggle_api.py` provide the temporary authenticated file-based inference bridge; neither bundles model weights.
 
 The engine accepts these provider-independent environment variables:
 
